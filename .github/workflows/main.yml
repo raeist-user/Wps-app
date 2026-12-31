@@ -1,0 +1,58 @@
+name: Build APK from zip
+
+on:
+  push:
+    paths:
+      - "**.zip"
+      - ".github/workflows/build.yaml"
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract the project zip
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "::error::Keep exactly one .zip in the repository root (found ${#zips[@]})"
+            exit 1
+          fi
+          mkdir extracted
+          unzip -q "${zips[0]}" -d extracted
+          settings="$(find extracted -name settings.gradle.kts -print -quit)"
+          if [ -z "$settings" ]; then
+            echo "::error::settings.gradle.kts was not found inside ${zips[0]}"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$settings")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Bundle KaTeX and fonts
+        run: bash "$PROJECT_DIR/scripts/fetch-vendor.sh"
+
+      - name: Build APK
+        run: gradle -p "$PROJECT_DIR" :app:assembleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wps-editor-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+￼Enter
